@@ -5,6 +5,7 @@ require __DIR__ . '/includes/bootstrap.php';
 app_start_session();
 
 require_once __DIR__ . '/includes/attendance.php';
+require_once __DIR__ . '/includes/scheduling.php';
 
 global $pdo;
 
@@ -48,12 +49,27 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if ($existing) {
                     flash('error', 'You have already timed in. Please time out first.');
                 } else {
+                    $today = date('Y-m-d');
                     $stmt = $pdo->prepare(
                         'INSERT INTO attendance (employee_id, work_date, time_in)
                          VALUES (?, ?, ?)'
                     );
-                    $today = date('Y-m-d');
                     $stmt->execute([$empId, $today, date('H:i:s')]);
+                    $attendanceId = (int) $pdo->lastInsertId();
+
+                    // Link time-in to a scheduled segment covering this moment.
+                    $timeInMoment = new DateTime(date('Y-m-d H:i:s'));
+                    $matching = schedule_segments_covering_moment($pdo, $empId, $timeInMoment);
+                    if (!empty($matching)) {
+                        $matched = $matching[0];
+                        $pdo->prepare(
+                            'UPDATE attendance SET schedule_id = ? WHERE id = ?'
+                        )->execute([(int) $matched['id'], $attendanceId]);
+                        $pdo->prepare(
+                            'UPDATE schedules SET status = \'COVERED\' WHERE id = ?'
+                        )->execute([(int) $matched['id']]);
+                    }
+
                     flash('success', 'Timed in at ' . date('g:i A') . '.');
                 }
             } else {

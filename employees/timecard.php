@@ -6,6 +6,7 @@ app_start_session();
 require_auth();
 
 require_once __DIR__ . '/../includes/timecard.php';
+require_once __DIR__ . '/../includes/scheduling.php';
 
 global $pdo;
 
@@ -61,8 +62,13 @@ $summary = null;
 if ($selectedCutoff !== null) {
     $stmt = $pdo->prepare(
         'SELECT a.id, a.work_date, a.time_in, a.time_out, a.hours_worked,
-                a.edited_at, a.edit_reason
+                a.edited_at, a.edit_reason, a.schedule_id,
+                sch.planned_start, sch.planned_end,
+                p.name AS post_name, t.name AS template_name
          FROM attendance a
+         LEFT JOIN schedules sch ON a.schedule_id = sch.id
+         LEFT JOIN posts p ON sch.post_id = p.id
+         LEFT JOIN shift_templates t ON sch.shift_template_id = t.id
          WHERE a.employee_id = ?
            AND a.work_date BETWEEN ? AND ?
          ORDER BY a.work_date ASC, a.time_in ASC'
@@ -151,13 +157,14 @@ require __DIR__ . '/../includes/layout-header.php';
           <th>Time In</th>
           <th>Time Out</th>
           <th>Hours</th>
+          <th>Scheduled</th>
           <th>Status</th>
         </tr>
       </thead>
       <tbody>
         <?php if (count($rows) === 0): ?>
           <tr>
-            <td colspan="5">No attendance records for <?= h($selectedCutoff['label']) ?>.</td>
+            <td colspan="6">No attendance records for <?= h($selectedCutoff['label']) ?>.</td>
           </tr>
         <?php else: ?>
           <?php foreach ($rows as $row): ?>
@@ -171,6 +178,17 @@ require __DIR__ . '/../includes/layout-header.php';
               <td><?= h($row['time_in'] ?? '—') ?></td>
               <td><?= $isOpen ? '—' : h($row['time_out']) ?></td>
               <td><?= $isOpen ? '<span style="color:#991b1b;"><strong>—</strong> incomplete</span>' : timecard_format_hours($hours) ?></td>
+              <td>
+                <?php if ($row['schedule_id']): ?>
+                  <?= schedule_format_time($row['planned_start']) ?> &ndash;
+                  <?= schedule_format_time($row['planned_end']) ?>
+                  <?php if ($row['post_name']): ?>
+                    <br><small class="note"><?= h($row['post_name']) ?></small>
+                  <?php endif; ?>
+                <?php else: ?>
+                  —
+                <?php endif; ?>
+              </td>
               <td>
                 <?php if ($isOpen): ?>
                   <span class="badge badge-incomplete" title="Timed in but never timed out">Incomplete</span>
